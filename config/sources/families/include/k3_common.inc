@@ -49,7 +49,6 @@ if [[ ! -z ${EXTRA_BOARD_PACKAGES} ]] ; then
 fi
 
 enable_extension "ti-debpkgs"
-enable_extension "apa"
 
 case "${BRANCH}" in
 
