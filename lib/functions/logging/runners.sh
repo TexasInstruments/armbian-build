@@ -70,12 +70,45 @@ function chroot_sdcard_apt_get() {
 
 	apt_params+=(-o "Dpkg::Use-Pty=0") # Please be quiet
 
+	# Prevent dpkg from prompting about modified conffiles in non-interactive chroot builds.
+	# Without this, packages like ubuntu-pro-client that ship modified conffiles (e.g.
+	# /etc/apt/apt.conf.d/20apt-esm-hook.conf) will prompt on stdin, get EOF, and fail.
+	# --force-confdef: use dpkg's default action (no prompt)
+	# --force-confold: if the default is ambiguous, keep the existing conffile
+	apt_params+=(-o "Dpkg::Options::=--force-confdef")
+	apt_params+=(-o "Dpkg::Options::=--force-confold")
+
 	# --list-cleanup
 	#     This option is on by default; use --no-list-cleanup to turn it off. When it is on, apt-get will
 	#     automatically manage the contents of /var/lib/apt/lists to ensure that obsolete files are erased. The only
 	#     reason to turn it off is if you frequently change your sources list. Configuration Item:
 	#     APT::Get::List-Cleanup.
 	apt_params+=(-o "APT::Get::List-Cleanup=0") # Armbian frequently changes ours sources list; it's dynamic via aggregation
+
+	# Harden apt against transient mirror / proxy / DNS failures:
+	#   Acquire::Retries=3          - retry a failed download a few times instead of
+	#                                 dying on the first blip (apt does not retry at all
+	#                                 otherwise; a flaky mirror/acng/DNS then fails hard).
+	#   APT::Update::Error-Mode=any - make `apt-get update` a HARD failure when ANY index
+	#                                 fails, so the build aborts *at update* with the real
+	#                                 cause (e.g. "Temporary failure resolving ...") rather
+	#                                 than continuing with empty package lists and dying
+	#                                 later at install with a misleading
+	#                                 "E: Unable to locate package ...". Ignored by the
+	#                                 non-update apt-get subcommands.
+	apt_params+=(-o "Acquire::Retries=3")
+	apt_params+=(-o "APT::Update::Error-Mode=any")
+
+	# DPkg::Lock::Timeout: wait for the apt-archives lock instead of failing
+	# instantly. The apt cache dir (cache/aptcache/<release>-<arch>) is shared by
+	# concurrent builds of the same release+arch; when another build (in a
+	# different runner/PID namespace) holds the lock, apt otherwise dies at once
+	# with
+	#   E: Could not get lock /var/cache/apt/archives/lock. It is held by process 0
+	#   E: Unable to lock directory /var/cache/apt/archives/
+	# ("process 0" = the real holder is in another namespace). Waiting lets apt
+	# acquire the lock once that build finishes, instead of aborting this one.
+	apt_params+=(-o "DPkg::Lock::Timeout=300")
 
 	if [[ "${DONT_MAINTAIN_APT_CACHE:-no}" == "yes" ]]; then
 		# Configure Clean-Installed to off
@@ -90,15 +123,8 @@ function chroot_sdcard_apt_get() {
 		prelude_clean_env=("env" "-i")
 	fi
 
-	local_apt_deb_cache_prepare "before '${apt_get_command} $*'" # sets LOCAL_APT_CACHE_INFO
-	if [[ "${LOCAL_APT_CACHE_INFO[USE]}" == "yes" ]]; then
-		# prepare and mount apt cache dir at /var/cache/apt/archives in the SDCARD.
-		skip_error_info="yes" run_host_command_logged mkdir -pv "${LOCAL_APT_CACHE_INFO[SDCARD_DEBS_DIR]}" "${LOCAL_APT_CACHE_INFO[SDCARD_LISTS_DIR]}"
-		display_alert "Mounting local apt deb cache dir" "${LOCAL_APT_CACHE_INFO[SDCARD_DEBS_DIR]}" "debug"
-		skip_error_info="yes" run_host_command_logged mount --bind "${LOCAL_APT_CACHE_INFO[HOST_DEBS_DIR]}" "${LOCAL_APT_CACHE_INFO[SDCARD_DEBS_DIR]}"
-		display_alert "Mounting local apt list cache dir" "${LOCAL_APT_CACHE_INFO[SDCARD_LISTS_DIR]}" "debug"
-		skip_error_info="yes" run_host_command_logged mount --bind "${LOCAL_APT_CACHE_INFO[HOST_LISTS_DIR]}" "${LOCAL_APT_CACHE_INFO[SDCARD_LISTS_DIR]}"
-	fi
+	declare apt_cache_mounted
+	apt_cache_mount apt_cache_mounted "before '${apt_get_command} $*'"
 
 	declare -a extra_envs=("DEBIAN_FRONTEND=noninteractive")
 	# shellcheck disable=SC2154 # extra_apt_envs is defined in the caller
@@ -118,15 +144,39 @@ function chroot_sdcard_apt_get() {
 		chroot_sdcard "${prelude_clean_env[@]}" "${extra_envs[@]}" "${apt_get_command}" "$@" && chroot_apt_result=0
 	fi
 
-	local_apt_deb_cache_prepare "after '${apt_get_command} $*'" # sets LOCAL_APT_CACHE_INFO
-	if [[ "${LOCAL_APT_CACHE_INFO[USE]}" == "yes" ]]; then
-		display_alert "Unmounting apt deb cache dir" "${LOCAL_APT_CACHE_INFO[SDCARD_DEBS_DIR]}" "debug"
-		run_host_command_logged umount "${LOCAL_APT_CACHE_INFO[SDCARD_DEBS_DIR]}"
-		display_alert "Unmounting apt list cache dir" "${LOCAL_APT_CACHE_INFO[SDCARD_LISTS_DIR]}" "debug"
-		run_host_command_logged umount "${LOCAL_APT_CACHE_INFO[SDCARD_LISTS_DIR]}"
-	fi
+	apt_cache_umount "${apt_cache_mounted}" "after '${apt_get_command} $*'"
 
 	return $chroot_apt_result
+}
+
+# Mount the host apt caches (debs and package lists) into the SDCARD.
+# Does nothing when they are already mounted, for example around extension hooks.
+# Call: apt_cache_mount <var> <description>. Sets <var> to "yes" only when this call mounted them.
+function apt_cache_mount() {
+	declare -n __apt_cache_mounted_ref="${1}"
+	__apt_cache_mounted_ref="no"
+	local_apt_deb_cache_prepare "${2}" # sets LOCAL_APT_CACHE_INFO
+	[[ "${LOCAL_APT_CACHE_INFO[USE]}" == "yes" ]] || return 0
+	skip_error_info="yes" run_host_command_logged mkdir -pv "${LOCAL_APT_CACHE_INFO[SDCARD_DEBS_DIR]}" "${LOCAL_APT_CACHE_INFO[SDCARD_LISTS_DIR]}"
+	if mountpoint -q "${LOCAL_APT_CACHE_INFO[SDCARD_LISTS_DIR]}"; then
+		display_alert "Local apt cache already mounted" "${2}" "debug"
+		return 0
+	fi
+	display_alert "Mounting local apt deb cache dir" "${LOCAL_APT_CACHE_INFO[SDCARD_DEBS_DIR]}" "debug"
+	skip_error_info="yes" run_host_command_logged mount --bind "${LOCAL_APT_CACHE_INFO[HOST_DEBS_DIR]}" "${LOCAL_APT_CACHE_INFO[SDCARD_DEBS_DIR]}"
+	display_alert "Mounting local apt list cache dir" "${LOCAL_APT_CACHE_INFO[SDCARD_LISTS_DIR]}" "debug"
+	skip_error_info="yes" run_host_command_logged mount --bind "${LOCAL_APT_CACHE_INFO[HOST_LISTS_DIR]}" "${LOCAL_APT_CACHE_INFO[SDCARD_LISTS_DIR]}"
+	__apt_cache_mounted_ref="yes"
+}
+
+# Call: apt_cache_umount <value set by apt_cache_mount> <description>. Unmounts only what that call mounted.
+function apt_cache_umount() {
+	[[ "${1}" == "yes" ]] || return 0
+	local_apt_deb_cache_prepare "${2}" # sets LOCAL_APT_CACHE_INFO
+	display_alert "Unmounting apt deb cache dir" "${LOCAL_APT_CACHE_INFO[SDCARD_DEBS_DIR]}" "debug"
+	run_host_command_logged umount "${LOCAL_APT_CACHE_INFO[SDCARD_DEBS_DIR]}"
+	display_alert "Unmounting apt list cache dir" "${LOCAL_APT_CACHE_INFO[SDCARD_LISTS_DIR]}" "debug"
+	run_host_command_logged umount "${LOCAL_APT_CACHE_INFO[SDCARD_LISTS_DIR]}"
 }
 
 # please, please, unify around this function.

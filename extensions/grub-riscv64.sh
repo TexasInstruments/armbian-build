@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# @description Sets up the GRUB bootloader for UEFI-capable RISC-V 64-bit boards, using target `riscv64-efi` and a GPT/ESP layout instead of u-boot. Adds `grub-efi` and `efibootmgr` packages and copies the DTBs into the ESP. Mirrors the console/splash cmdline conventions of the standard `grub` extension.
+
 # This runs *after* user_config. Don't change anything not coming from other variables or meant to be configured by the user.
 function extension_prepare_config__prepare_grub-riscv64() {
 	display_alert "Extension: ${EXTENSION}: Prepare config" "${EXTENSION}" "info"
@@ -119,10 +121,10 @@ configure_grub() {
 	# regenerate grub.cfg from there. Plymouth handles the
 	# "no theme installed" / "no DRM" cases gracefully.
 	# (No i915.force_probe here — that's an x86 Intel-graphics
-	# driver knob and is meaningless on riscv64. No 'quiet' /
-	# 'loglevel=3' either: kernel boot messages stay visible
-	# underneath the splash so users can see what's happening.)
-	GRUB_CMDLINE_LINUX_DEFAULT+=" splash plymouth.ignore-serial-consoles"
+	# driver knob and is meaningless on riscv64. No 'quiet' either.)
+	# 'loglevel=3', as in extensions/grub.sh: the console shows critical
+	# kernel messages only. 'dmesg' and the journal keep all messages.
+	GRUB_CMDLINE_LINUX_DEFAULT+=" splash plymouth.ignore-serial-consoles loglevel=3"
 
 	# Enable Armbian Wallpaper on GRUB
 	if [[ "${VENDOR}" == Armbian ]]; then

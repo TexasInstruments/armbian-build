@@ -4,7 +4,6 @@ BOARD_VENDOR="friendlyelec"
 BOARDFAMILY="rockchip64"
 BOARD_MAINTAINER="utlark"
 INTRODUCED="2022"
-BOOT_SOC="rk3568"
 KERNEL_TARGET="current,edge"
 KERNEL_TEST_TARGET="current"
 BOOT_FDT_FILE="rockchip/rk3568-nanopi-r5s.dtb"
@@ -14,11 +13,10 @@ IMAGE_PARTITION_TABLE="gpt"
 FULL_DESKTOP="yes"
 BOOT_LOGO="desktop"
 
-BOOTBRANCH_BOARD="tag:v2026.07-rc5"
+BOOTBRANCH_BOARD="tag:v2026.07"
 BOOTPATCHDIR="v2026.07"
 BOOTCONFIG="nanopi-r5s-rk3568_defconfig"
 
-OVERLAY_PREFIX="rockchip-rk3568"
 DEFAULT_OVERLAYS="nanopi-r5s-leds"
 
 function post_family_config__uboot_config() {

@@ -1,5 +1,5 @@
 # Allwinner A733 (sun60iw2) octa-core 1-16GB, WiFi6/BT (USB), NPU, GPU, UFS
-BOARD_NAME="Radxa Cubie A7Z"
+BOARD_NAME="Cubie A7Z"
 BOARD_VENDOR="radxa"
 BOARDFAMILY="sun60iw2"
 BOARD_MAINTAINER="shkolnik"
@@ -7,6 +7,7 @@ INTRODUCED="2025"
 KERNEL_TARGET="vendor"
 KERNEL_TEST_TARGET="vendor"
 IMAGE_PARTITION_TABLE="msdos"
+HAS_VIDEO_OUTPUT="no" # no desktop on this vendor kernel; board-level so the build-list inventory sees it
 
 # --- Board-specific build configuration ---
 BOOT_FDT_FILE="allwinner/sun60i-a733-cubie-a7z.dtb"

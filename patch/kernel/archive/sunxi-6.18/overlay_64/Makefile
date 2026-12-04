@@ -27,6 +27,7 @@ dtb-$(CONFIG_ARCH_SUNXI) += \
 	sun50i-h5-spi-add-cs1.dtbo \
 	sun50i-h5-spi-jedec-nor.dtbo \
 	sun50i-h5-spi-spidev.dtbo \
+	sun50i-h5-tve.dtbo \
 	sun50i-h5-uart1.dtbo \
 	sun50i-h5-uart2.dtbo \
 	sun50i-h5-uart3.dtbo \
@@ -57,10 +58,10 @@ dtb-$(CONFIG_ARCH_SUNXI) += \
 	sun50i-h616-bananapi-m4-pi-15-16-rts-cts-uart4.dtbo \
 	sun50i-h616-bananapi-m4-pi-5-6-i2c0.dtbo \
 	sun50i-h616-bananapi-m4-pi-7-8-i2c1.dtbo \
-	sun50i-h616-bananapi-m4-sdio-wifi-bt.dtbo \
 	sun50i-h616-bananapi-m4-spi1-cs0-cs1-spidev.dtbo \
 	sun50i-h616-bananapi-m4-spi1-cs0-spidev.dtbo \
 	sun50i-h616-bananapi-m4-spi1-cs1-spidev.dtbo \
+	sun50i-h616-bananapi-m4-zero-fpc24-eth.dtbo \
 	sun50i-h616-gpu.dtbo \
 	sun50i-h616-i2c0-pi.dtbo \
 	sun50i-h616-i2c1-pi.dtbo \
@@ -98,8 +99,12 @@ dtb-$(CONFIG_ARCH_SUNXI) += \
 	sun50i-h616-ir.dtbo \
 	sun50i-h616-tft35_spi.dtbo \
 	sun50i-h616-mcp2515.dtbo \
+	sun50i-h616-walnutpi-box-oled.dtbo \
+	sun50i-h616-walnutpi-zerow-expansion.dtbo \
 	sun50i-h616-ws2812.dtbo \
-	sun50i-h616-light.dtbo
+	sun50i-h616-light.dtbo \
+	sun55i-t527-npu.dtbo \
+	sun55i-a527-usb3.dtbo
 
 scr-$(CONFIG_ARCH_SUNXI) += \
 	sun50i-a64-fixup.scr \
@@ -109,7 +114,8 @@ scr-$(CONFIG_ARCH_SUNXI) += \
 
 dtbotxt-$(CONFIG_ARCH_SUNXI) += \
 	README.sun50i-a64-overlays \
-	README.sun50i-h5-overlays
+	README.sun50i-h5-overlays \
+	README.sun55i-t527-overlays
 
 targets += $(dtb-y) $(scr-y) $(dtbotxt-y)
 

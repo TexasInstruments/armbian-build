@@ -1,11 +1,10 @@
 # Rockchip RK3566 quad core 1GB-2GB GBE eMMC USB3 WiFi
-BOARD_NAME="LCKFB Taishan Pi"
-BOARD_VENDOR="rockchip"
+BOARD_NAME="TaishanPi 1M"
+BOARD_VENDOR="jlclab"
 BOARDFAMILY="rk35xx"
 BOARD_MAINTAINER=""
 INTRODUCED="2024"
 BOOTCONFIG="lckfb-tspi-rk3566_defconfig"
-BOOT_SOC="rk3566"
 KERNEL_TARGET="vendor,current,edge"
 KERNEL_TEST_TARGET="current,vendor"
 BOOT_FDT_FILE="rockchip/rk3566-lckfb-tspi.dtb"

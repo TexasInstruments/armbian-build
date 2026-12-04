@@ -13,7 +13,9 @@ BOOTSCRIPT='boot-rockchip64.cmd:boot.cmd'
 BOOTENV_FILE='rockchip64.txt'
 UBOOT_TARGET_MAP=";;idbloader.bin uboot.img trust.bin"
 BOOTDELAY=0
-OVERLAY_PREFIX="${OVERLAY_PREFIX:-"rockchip"}" # default to 'rockchip' if not set by board
+# OVERLAY_PREFIX is a space-separated list. The boot script tries each prefix in order.
+# It defaults to the SoC prefixes (see rockchip_soc_overlay_prefixes below) if not set by board.
+# Boards add their own prefixes in OVERLAY_PREFIX_BOARD; see do_main_configuration in lib/functions/configuration/main-config.sh.
 OVERLAY_DIR="/boot/dtb/rockchip/overlay"
 # SERIALCON is handled/defaulted in hook post_family_config__900_late_default_serial_console_by_branch at end of this file
 GOVERNOR="ondemand"
@@ -32,13 +34,13 @@ case $BRANCH in
 		;;
 
 	edge)
-		declare -g KERNEL_MAJOR_MINOR="7.1"
+		declare -g KERNEL_MAJOR_MINOR="7.3"
 		declare -g LINUXFAMILY=rockchip64
 		declare -g LINUXCONFIG='linux-rockchip64-'$BRANCH
 		;;
 
 	bleedingedge)
-		declare -g KERNEL_MAJOR_MINOR="7.2"
+		declare -g KERNEL_MAJOR_MINOR="7.4"
 		declare -g LINUXFAMILY=rockchip64
 		declare -g LINUXCONFIG='linux-rockchip64-'$BRANCH
 		;;
@@ -70,7 +72,9 @@ esac
 # - binman-atf-mainline:  u-boot builds full boot image with mainline ATF from information in device tree.  See: https://docs.u-boot.org/en/latest/develop/package/binman.html
 
 #BOOT_SOC=`expr $BOOTCONFIG : '.*\(rk[[:digit:]]\+.*\)_.*'`
-BOOT_SOC=${BOOT_SOC:=$(expr $BOOTCONFIG : '.*\(rk[[:digit:]]\+.*\)_.*' || true)}
+BOOT_SOC=${BOOT_SOC:=$(expr "${BOOTCONFIG}" : '.*\(rk[[:digit:]]\+.*\)_.*' || true)}
+# rk3588 is 6 characters. Longer names use the same boot path.
+[[ ${#BOOT_SOC} -gt 6 && ${BOOT_SOC::6} == rk3588 ]] && BOOT_SOC=rk3588
 
 if [[ "a${BOOT_SOC}a" == "aa" ]]; then
 	if [[ "${BOOTCONFIG}" != "" && "${BOOTCONFIG}" != " none" ]]; then # only warn if BOOTCONFIG set and not 'none'
@@ -79,6 +83,22 @@ if [[ "a${BOOT_SOC}a" == "aa" ]]; then
 else
 	display_alert "Determined BOOT_SOC from BOOTCONFIG" "BOOT_SOC: '${BOOT_SOC}'; BOOTCONFIG: '${BOOTCONFIG}'" "info"
 fi
+
+# Print the overlay prefixes of a SoC: "<base><soc>". RK3566 and RK3568 share most overlays, so each gets both.
+# $1: base ("rockchip-" for mainline overlays, "" for vendor overlays); $2: SoC, default BOOT_SOC or the BOOT_FDT_FILE SoC.
+function rockchip_soc_overlay_prefixes() {
+	declare base="${1}" soc="${2:-${BOOT_SOC:-$(basename "${BOOT_FDT_FILE:-none}" | cut -d- -f1)}}"
+	case "${soc}" in
+		rk3566) echo "${base}rk3566 ${base}rk3568" ;;
+		rk3568) echo "${base}rk3568 ${base}rk3566" ;;
+		rk3399pro) echo "${base}rk3399" ;;
+		rk3588s) echo "${base}rk3588" ;;
+		rk[0-9]*) echo "${base}${soc}" ;;
+		*) echo "rockchip" ;;
+	esac
+}
+
+OVERLAY_PREFIX="${OVERLAY_PREFIX:-"$(rockchip_soc_overlay_prefixes "rockchip-")"}"
 
 CPUMIN=${CPUMIN:="408000"}
 
@@ -131,8 +151,17 @@ case "$BOOT_SOC" in
 		ROCKUSB_BLOB="rk35/rk3528_spl_loader_v1.07.104.bin"
 		;;
 
+	rk3562)
+		CPUMAX=${CPUMAX:="2000000"}
+		BOOT_SCENARIO="${BOOT_SCENARIO:=spl-blobs}"
+		DDR_BLOB="${DDR_BLOB:-"rk35/rk3562_ddr_1056MHz_v1.07.bin"}"
+		BL31_BLOB="${BL31_BLOB:-"rk35/rk3562_bl31_v1.21.elf"}"
+		BOOT_SOC_MKIMAGE="rk3562"
+		BOOTENV_FILE='rk35xx.txt'
+		;;
+
 	rk3566)
-		CPUMAX=${CPUMAX:="1800000"}
+		CPUMAX=${CPUMAX:="1992000"} # clamped to 1800000 unless the opp-2ghz overlay adds the 1992 MHz OPP
 		BOOT_SCENARIO="${BOOT_SCENARIO:=spl-blobs}"
 		DDR_BLOB="${DDR_BLOB:-"rk35/rk3566_ddr_1056MHz_v1.21.bin"}"
 		BL31_BLOB="${BL31_BLOB:-"rk35/rk3568_bl31_v1.44.elf"}"
@@ -158,6 +187,8 @@ case "$BOOT_SOC" in
 		# Pinning to v1.08 until newer DDR binaries are validated across rk3576 boards.
 		DDR_BLOB="${DDR_BLOB:-"rk35/rk3576_ddr_lp4_2112MHz_lp5_2736MHz_v1.08.bin"}"
 		BL31_BLOB="${BL31_BLOB:-"rk35/rk3576_bl31_v1.20.elf"}"
+		# ROCKUSB_BLOB is used to flash a board with rkdeveloptool (Linux, can use 'rkdevflash' extension) or RKDevTool (Windows) in MASKROM mode
+		ROCKUSB_BLOB="rk35/rk3576_spl_loader_v1.03.102.bin"
 		;;
 
 	rk3588) #CPUMAX undefined?
@@ -361,16 +392,22 @@ write_uboot_platform_ufs() {
 	[[ $(type -t run_host_command_logged) == function ]] && logging_prelude="run_host_command_logged"
 
 	if [[ -f $1/idbloader.img && -f $1/u-boot.itb ]]; then
-		${logging_prelude} dd if=$1/idbloader.img of=$2 bs=4096 seek=8 conv=notrunc,fsync status=none
+		${logging_prelude} dd if=$1/idbloader.img of=$2 bs=4096 seek=8 conv=notrunc,fsync status=none || return 1
 		${logging_prelude} dd if=$1/u-boot.itb of=$3 bs=4096 seek=2048 conv=notrunc,fsync status=none
 	else
 		echo "write_uboot_platform_ufs: no idbloader.img + u-boot.itb pair in $1; board hook must override."
-		exit 1
+		return 1
 	fi
 }
 
+# $5: the image to write. armbian-install selects it from BOOTLOADER_MTD_IMAGE(_SATA).
+# Without $5, write the only image, or ask in a dialog.
 write_uboot_platform_mtd() {
-	FILES=$(find "$1" -maxdepth 1 -type f \( -name "rkspi_loader*.img" -o -name "u-boot-rockchip-spi*.bin" \))
+	if [[ -n "${5:-}" ]]; then
+		FILES="$5"
+	else
+		FILES=$(find "$1" -maxdepth 1 -type f \( -name "rkspi_loader*.img" -o -name "u-boot-rockchip-spi*.bin" \))
+	fi
 	if [ -z "$FILES" ]; then
 		echo "No SPI image found."
 		exit 1
@@ -449,7 +486,7 @@ family_tweaks() {
 
 family_tweaks_bsp() {
 
-	if [[ $BOOTCONFIG == *3328* ]] && [[ $BRANCH != legacy ]]; then
+	if [[ $BOOTCONFIG == *3328* ]]; then
 		mkdir -p "$destination"/etc/X11/xorg.conf.d
 		cat <<- EOF > "$destination"/etc/X11/xorg.conf.d/02-driver.conf
 			# set fbdev as default driver.
@@ -480,14 +517,14 @@ function post_family_config__900_late_default_serial_console_by_branch() {
 	fi
 
 	case $BRANCH in
-		legacy | vendor)
+		vendor*)
 			display_alert "rockchip64_common: defaulting SERIALCON" "Setting SERIALCON to ttyFIQ0 for BRANCH='${BRANCH}'" "info"
 			SERIALCON="ttyFIQ0"
 			;;
 		*)
 			# Different Rockchip SoCs use different UART for debug console
 			case $BOOT_SOC in
-				rk3576)
+				rk3576 | rk3562)
 					display_alert "rockchip64_common: defaulting SERIALCON" "Setting SERIALCON to ttyS0 for SoC='${BOOT_SOC}' BRANCH='${BRANCH}'" "info"
 					SERIALCON="ttyS0"
 					;;

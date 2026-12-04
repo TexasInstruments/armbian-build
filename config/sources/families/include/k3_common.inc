@@ -57,7 +57,7 @@ case "${BRANCH}" in
 
 		declare -g KERNELSOURCE="https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux"
 		declare -g KERNELBRANCH="master"
-		declare -g KERNEL_MAJOR_MINOR="6.18"							# needs updating with each minor kernel release
+		declare -g KERNEL_MAJOR_MINOR="7.3"								# needs updating with each minor kernel release
 		declare -g KERNEL_DESCRIPTION="Latest LTS upstream mainline kernel"
 		declare -g ATFBRANCH="branch:master"
 		declare -g OPTEE_BRANCH="branch:master"

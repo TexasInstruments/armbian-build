@@ -548,7 +548,7 @@ index 000000000000..111111111111
 +}
 +
 +static int vsi_iommu_identity_attach(struct iommu_domain *domain,
-+				     struct device *dev)
++				     struct device *dev, struct iommu_domain *old)
 +{
 +	struct vsi_iommu *iommu = dev_iommu_priv_get(dev);
 +	unsigned long flags;
@@ -623,7 +623,7 @@ index 000000000000..111111111111
 +EXPORT_SYMBOL_GPL(vsi_iommu_restore_ctx);
 +
 +static int vsi_iommu_attach_device(struct iommu_domain *domain,
-+				   struct device *dev)
++				   struct device *dev, struct iommu_domain *old)
 +{
 +	struct vsi_iommu *iommu = dev_iommu_priv_get(dev);
 +	struct vsi_iommu_domain *vsi_domain = to_vsi_domain(domain);
@@ -924,7 +924,7 @@ index 111111111111..222222222222 100644
  #include <media/v4l2-mem2mem.h>
  #include "hantro.h"
  #include "hantro_v4l2.h"
-@@ -2126,12 +2129,24 @@ rockchip_vpu981_av1_dec_set_output_buffer(struct hantro_ctx *ctx)
+@@ -2207,12 +2210,24 @@ rockchip_vpu981_av1_dec_set_output_buffer(struct hantro_ctx *ctx)
  	hantro_write_addr(vpu, AV1_TILE_OUT_MV, mv_addr);
  }
  

@@ -15,7 +15,14 @@ SERIALCON=ttyAML0
 SRC_LOADADDR='LOADADDR=0x1080000'
 BOOTBRANCH="${BOOTBRANCH_BOARD:-"tag:v2022.07"}"
 BOOTPATCHDIR="${BOOTPATCHDIR:-"v2022.07"}"
-OVERLAY_PREFIX='meson'
+# OVERLAY_PREFIX is a space-separated list of SoC prefixes, if not set by board; see config/boards/README.md.
+# G12A, G12B and SM1 share the meson-g12 prefix. Only GX keeps the generic meson prefix:
+# the old meson-* overlays without a SoC part (i2cA, uartA, w1-gpio...) work on GX only.
+case "${BOARDFAMILY}" in
+	meson-gxbb | meson-gxl) OVERLAY_PREFIX="${OVERLAY_PREFIX:-"${BOARDFAMILY} meson"}" ;;
+	meson-g12a | meson-g12b | meson-sm1) OVERLAY_PREFIX="${OVERLAY_PREFIX:-"${BOARDFAMILY} meson-g12"}" ;;
+	meson-axg) OVERLAY_PREFIX="${OVERLAY_PREFIX:-"meson-axg"}" ;;
+esac
 OVERLAY_DIR="/boot/dtb/amlogic/overlay"
 
 # This is an extension method, put directly in meson64_common. A "built-in" extension if you will.
@@ -42,10 +49,10 @@ case $BRANCH in
 		declare -g KERNEL_MAJOR_MINOR="6.18"
 		;;
 	edge)
-		declare -g KERNEL_MAJOR_MINOR="7.1"
+		declare -g KERNEL_MAJOR_MINOR="7.3"
 		;;
 	bleedingedge)
-		declare -g KERNEL_MAJOR_MINOR="7.2"
+		declare -g KERNEL_MAJOR_MINOR="7.4"
 		;;
 
 esac
@@ -54,6 +61,16 @@ esac
 # See https://github.com/armbian/build/pull/6227
 function custom_kernel_config__enable_rtl88x2cs_driver() {
 	opts_m+=("CONFIG_RTL8822CS")
+}
+
+# ODROID-HC4, Khadas VIM3 and VIM3L, Banana Pi M2S and CM4IO enable PCIe in their
+# device tree. Without the port services their root port has no driver: nothing
+# moves it to D3hot for suspend, and AER stays unserviced.
+function custom_kernel_config__meson64_pcie_port_services() {
+	opts_y+=(
+		CONFIG_PCIEPORTBUS
+		CONFIG_PCIEAER
+	)
 }
 
 # this helper function includes postprocess for s400 and its variants.
@@ -199,13 +216,13 @@ uboot_gxl_postprocess_ng() {
 		$1/bl21_zero.bin \
 		$1/bl2_new.bin bl2
 
-	run_host_command_logged $1/aml_encrypt_gxl --bl3enc --input $1/bl30_new.bin
-	run_host_command_logged $1/aml_encrypt_gxl --bl3enc --input $1/bl31.img
-	run_host_command_logged $1/aml_encrypt_gxl --bl3enc --input bl33.bin
-	run_host_command_logged $1/aml_encrypt_gxl --bl2sig --input $1/bl2_new.bin \
+	run_host_x86_binary_logged $1/aml_encrypt_gxl --bl3enc --input $1/bl30_new.bin
+	run_host_x86_binary_logged $1/aml_encrypt_gxl --bl3enc --input $1/bl31.img
+	run_host_x86_binary_logged $1/aml_encrypt_gxl --bl3enc --input bl33.bin
+	run_host_x86_binary_logged $1/aml_encrypt_gxl --bl2sig --input $1/bl2_new.bin \
 		--output bl2.n.bin.sig
 
-	run_host_command_logged $1/aml_encrypt_gxl --bootmk --output u-boot.bin \
+	run_host_x86_binary_logged $1/aml_encrypt_gxl --bootmk --output u-boot.bin \
 		--bl2 bl2.n.bin.sig \
 		--bl30 $1/bl30_new.bin.enc \
 		--bl31 $1/bl31.img.enc \

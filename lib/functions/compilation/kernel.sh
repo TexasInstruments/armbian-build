@@ -30,6 +30,14 @@ function compile_kernel() {
 	LOG_SECTION="kernel_prepare_bare_repo_from_oras_gitball" do_with_logging do_with_hooks \
 		kernel_prepare_bare_repo_from_oras_gitball # this sets kernel_git_bare_tree
 
+	call_extension_method "kernel_pre_prepare_git" <<- 'KERNEL_PRE_PREPARE_GIT'
+		*called before the kernel worktree is checked out, reset, cleaned and patched*
+		`kernel_work_dir` is set; it might not exist yet (first build).
+		The worktree still holds whatever the previous build left in it: tracked files patched, untracked files created.
+		Use it to look at that state before `git checkout -f`, `git clean` and the patcher's reset rewrite it.
+		Not part of the kernel artifact version: implementations must not change what ends up in the kernel.
+	KERNEL_PRE_PREPARE_GIT
+
 	# prepare the working copy; this is the actual kernel source tree for this build
 	declare checked_out_revision_ts="" checked_out_revision="undetermined" # set by fetch_from_repo
 	LOG_SECTION="kernel_prepare_git" do_with_logging_unless_user_terminal do_with_hooks kernel_prepare_git
@@ -52,6 +60,13 @@ function compile_kernel() {
 	# Patching.
 	declare hash pre_patch_version
 	kernel_main_patching # has it's own logging sections inside
+
+	call_extension_method "kernel_post_patching" <<- 'KERNEL_POST_PATCHING'
+		*called once the kernel worktree is fully patched, before kernel configuration*
+		`kernel_work_dir` is checked out and patched: drivers, extra patches, series and userpatches applied.
+		`.config` has not been prepared yet. Called even when `PATCH_ONLY=yes` or `CREATE_PATCHES=yes` stop the build here.
+		Not part of the kernel artifact version: implementations must not change what ends up in the kernel.
+	KERNEL_POST_PATCHING
 
 	# Stop after patching.
 	if [[ "${PATCH_ONLY}" == yes ]]; then
@@ -256,11 +271,11 @@ function kernel_build() {
 	cd "${kernel_work_dir}" || exit_with_error "Can't cd to kernel_work_dir: ${kernel_work_dir}"
 
 	display_alert "Building kernel" "${LINUXFAMILY} ${LINUXCONFIG} ${build_targets_build[*]}" "info"
-	do_with_ccache_statistics \
+	do_with_compile_wrapper \
 		run_kernel_make_long_running "${install_make_params_quoted[@]@Q}" "${build_targets_build[@]}" # "V=1" # "-s" silent mode, "V=1" verbose mode
 
 	display_alert "Installing kernel" "${LINUXFAMILY} ${LINUXCONFIG} ${build_targets_install[*]}" "info"
-	do_with_ccache_statistics \
+	do_with_compile_wrapper \
 		run_kernel_make_long_running "${install_make_params_quoted[@]@Q}" "${build_targets_install[@]}" # "V=1" # "-s" silent mode, "V=1" verbose mode
 
 	display_alert "Kernel built in" "$((SECONDS - ts)) seconds - ${version}-${LINUXFAMILY}" "info"
